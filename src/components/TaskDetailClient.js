@@ -188,7 +188,6 @@ export default function TaskDetailClient({ taskId }) {
                   setSaveError('');
                   setSaveFieldErrors({});
                   setSuccessMessage('');
-                  setDeleteError('');
                   setIsEditing(true);
                 }}
                 data-testid="edit-task-button"
@@ -226,18 +225,8 @@ export default function TaskDetailClient({ taskId }) {
         ) : null}
 
         {deleteError ? (
-          <div
-            className="alert alert-danger alert-dismissible fade show"
-            role="alert"
-            data-testid="task-delete-error"
-          >
-            <span>{deleteError}</span>
-            <button
-              type="button"
-              className="btn-close"
-              aria-label="Zamknij komunikat błędu"
-              onClick={() => setDeleteError('')}
-            />
+          <div className="alert alert-danger" role="alert" data-testid="task-delete-error">
+            {deleteError}
           </div>
         ) : null}
 
@@ -267,7 +256,7 @@ export default function TaskDetailClient({ taskId }) {
           <div className="card shadow-sm" data-testid="task-detail-card">
             <div className="card-header bg-white py-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
               <span className="text-muted small">Zadanie #{task.id}</span>
-              <div className="d-flex flex-wrap gap-2">
+              <div className="d-flex gap-2">
                 <span
                   className={`badge ${STATUS_BADGE_CLASSES[task.status] || 'text-bg-secondary'}`}
                   data-testid="detail-status"
@@ -284,7 +273,7 @@ export default function TaskDetailClient({ taskId }) {
             </div>
 
             <div className="card-body">
-              <h1 className="h3 mb-3 text-break" data-testid="detail-title">
+              <h1 className="h3 mb-3" data-testid="detail-title">
                 {task.title}
               </h1>
 
@@ -306,7 +295,7 @@ export default function TaskDetailClient({ taskId }) {
 
               <dl className="row mb-0 border-top pt-3">
                 <dt className="col-sm-4 text-muted">Osoba przypisana</dt>
-                <dd className="col-sm-8 text-break" data-testid="detail-assignee">
+                <dd className="col-sm-8" data-testid="detail-assignee">
                   {task.assignee}
                 </dd>
 

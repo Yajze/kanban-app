@@ -19,7 +19,7 @@ export default function TaskCard({ task, onMove, isMoving = false }) {
       data-testid={`task-card-${task.id}`}
     >
       <div className="card-body">
-        <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+        <div className="d-flex justify-content-between align-items-center gap-2 mb-2">
           <span
             className={`badge ${priorityBadgeClass}`}
             data-testid={`task-priority-${task.id}`}
