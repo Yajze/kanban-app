@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import Database from 'better-sqlite3';
+import { DatabaseSync as Database } from 'node:sqlite';
 
 const CREATE_TASKS_TABLE_SQL = `
   CREATE TABLE IF NOT EXISTS tasks (
@@ -36,11 +36,11 @@ export function getDb() {
   const dbPath = resolveDatabasePath();
 
   // W trybie deweloperskim Next.js (HMR) zwracamy istniejącą instancję dla tej samej ścieżki
-  if (globalThis.__kanbanDb?.open && globalThis.__kanbanDbPath === dbPath) {
+  if (globalThis.__kanbanDb?.isOpen && globalThis.__kanbanDbPath === dbPath) {
     return globalThis.__kanbanDb;
   }
 
-  if (globalThis.__kanbanDb) {
+  if (globalThis.__kanbanDb?.isOpen) {
     globalThis.__kanbanDb.close();
   }
 
@@ -49,9 +49,9 @@ export function getDb() {
   }
 
   const db = new Database(dbPath);
-  db.pragma('busy_timeout = 5000');
+  db.exec('PRAGMA busy_timeout = 5000;');
   if (dbPath !== ':memory:') {
-    db.pragma('journal_mode = WAL');
+    db.exec('PRAGMA journal_mode = WAL;');
   }
   db.exec(CREATE_TASKS_TABLE_SQL);
 
