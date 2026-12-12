@@ -1,38 +1,77 @@
-# Tablica zadań (Kanban) — Część 1: Aplikacja i API REST
+# Tablica zadań zespołu (Kanban)
 
-Podstawowa wersja aplikacji webowej do zarządzania zadaniami zespołu, zbudowana w **Next.js (App Router)** z wykorzystaniem lokalnej bazy danych **SQLite (`better-sqlite3`)** oraz **Bootstrap 5 (CSS)**.
+Prosta, czytelna aplikacja webowa typu Kanban dla małego zespołu, zbudowana w **Next.js (App Router)**, **Bootstrap 5 (wyłącznie CSS)** oraz **SQLite (`better-sqlite3`)**.
 
-W ramach Części 1 projekt udostępnia:
-- skonfigurowaną aplikację Next.js wraz z prostą stroną startową (`/`),
-- warstwę bazy danych SQLite z automatyczną inicjalizacją tabeli `tasks`,
-- wspólną logikę walidacji pól zadania,
-- kompletne API REST (`/api/tasks` oraz `/api/tasks/[id]`) obsługujące operacje CRUD.
+## Funkcjonalności
+
+- **Tablica Kanban (`/`)** z trzema kolumnami statusu: **Do zrobienia**, **W toku**, **Gotowe** oraz licznikiem zadań w każdej kolumnie.
+- **Wyszukiwanie i filtrowanie zadań** po tytule, opisie, osobie przypisanej (`q`) oraz priorytecie (`priority`).
+- **Szybka zmiana statusu** przyciskami `←` / `→` na karcie zadania (`PATCH /api/tasks/[id]`) z natychmiastowym odświeżeniem widoku i komunikatem potwierdzenia.
+- **Dodawanie zadań (`/zadania/nowe`)** z formularzem i wspólną walidacją po stronie klienta oraz serwera.
+- **Szczegóły, edycja i usuwanie (`/zadania/[id]`)** wraz z modalem potwierdzenia usunięcia opartym na stanie Reacta.
+- **Stany ładowania, błędów i powodzenia operacji** — czytelne komunikaty w interfejsie podczas pobierania danych, błędów API oraz po zapisaniu, przeniesieniu lub usunięciu zadania.
+- **Responsywny układ Bootstrap 5** dopasowany do ekranów komputerów oraz telefonów.
+- **Lokalna baza SQLite** tworzona automatycznie w pliku `./data/kanban.db` (konfigurowalnym przez `DATABASE_PATH`).
+
+## Strony aplikacji
+
+Aplikacja korzysta ze wspólnego paska nawigacji (`Navbar.js`), który na mniejszych ekranach zwija się do menu hamburgerowego bez użycia skryptów JS Bootstrapa:
+
+- **`/` — Tablica główna (`src/app/page.js`)**
+  Wyświetla trzy kolumny tablicy Kanban (**Do zrobienia**, **W toku**, **Gotowe**), pasek wyszukiwania i filtrowania po priorytecie z przyciskiem czyszczenia filtrów oraz karty zadań (`TaskCard.js`) z przyciskami `←` / `→` do szybkiej zmiany statusu i linkiem do szczegółów.
+- **`/zadania/nowe` — Dodawanie nowego zadania (`src/app/zadania/nowe/page.js`)**
+  Udostępnia formularz tworzenia zadania (`TaskForm.js`) z walidacją po stronie klienta (czytelne komunikaty przy polach i blokada wysłania niepoprawnych danych) oraz obsługą błędów zwróconych przez serwer. Po zapisaniu przekierowuje na tablicę z komunikatem sukcesu.
+- **`/zadania/[id]` — Szczegóły, edycja i usuwanie zadania (`src/app/zadania/[id]/page.js`)**
+  Dynamiczna trasa prezentująca pełne dane zadania (`TaskDetailClient.js`), umożliwiająca przełączenie się do formularza edycji (`TaskForm.js`, `PUT /api/tasks/[id]`) oraz usunięcie zadania po potwierdzeniu w oknie modalnym (`ConfirmModal.js`, `DELETE /api/tasks/[id]`). Obsługuje też nieistniejące lub niepoprawne ID czytelnym komunikatem błędu.
 
 ## Stos technologiczny
 
-- **Framework:** Next.js 16 (App Router, JavaScript, katalog `src/`)
-- **Warstwa startowa UI:** React 19 + Bootstrap 5 (CSS)
-- **Baza danych:** SQLite (`better-sqlite3`, parametryzowane zapytania SQL)
-- **Linter:** ESLint (`eslint-config-next`)
+- **Framework aplikacji:** Next.js 16 (App Router, JavaScript, katalog `src/`)
+- **Interfejs użytkownika:** React 19 + Bootstrap 5 (wyłącznie plik CSS)
+- **Baza danych:** SQLite (`better-sqlite3`, jawne parametryzowane zapytania SQL)
+- **Jakość kodu:** ESLint (`eslint-config-next`)
+
+## Struktura projektu
+
+```text
+docs/
+└── screenshots/                  # Zrzuty ekranu interfejsu aplikacji
+src/
+├── app/
+│   ├── api/tasks/
+│   │   ├── route.js              # GET (lista + filtry), POST (tworzenie zadania)
+│   │   └── [id]/route.js         # GET, PUT, PATCH (zmiana statusu), DELETE
+│   ├── zadania/
+│   │   ├── nowe/page.js          # Formularz dodawania nowego zadania
+│   │   └── [id]/page.js          # Widok szczegółów, edycji i usuwania zadania
+│   ├── globals.css               # Kolory, typografia i style kolumn/kart Kanban
+│   ├── layout.js                 # Układ główny z Bootstrap CSS i paskiem nawigacji
+│   └── page.js                   # Główna tablica Kanban
+├── components/
+│   ├── ConfirmModal.js           # Modal potwierdzenia usunięcia (stan Reacta)
+│   ├── Navbar.js                 # Responsywny pasek nawigacji (stan Reacta)
+│   ├── TaskCard.js               # Karta zadania z przyciskami ← / →
+│   ├── TaskDetailClient.js       # Klient widoku szczegółów i edycji
+│   └── TaskForm.js               # Współdzielony formularz dodawania i edycji
+└── lib/
+    ├── db.js                     # Połączenie SQLite i automatyczna inicjalizacja tabeli
+    ├── http.js                   # Bezpieczne parsowanie odpowiedzi JSON (obsługa 204)
+    ├── taskMeta.js               # Etykiety statusów, priorytetów i kolumn
+    └── validation.js             # Wspólna walidacja danych klienta i serwera
+```
 
 ## Wymagania i uruchomienie
 
-1. Skopiuj przykładowy plik konfiguracyjny zmiennych środowiskowych:
-
-   ```bash
-   cp .env.example .env
-   ```
-
-   Domyślna zawartość `.env.example`:
-
-   ```env
-   DATABASE_PATH=./data/kanban.db
-   ```
-
-2. Zainstaluj zależności:
+1. Zainstaluj zależności:
 
    ```bash
    npm install
+   ```
+
+2. Opcjonalnie skonfiguruj zmienną środowiskową w pliku `.env` (domyślnie `.env` wskazuje na `./data/kanban.db`, przykładowa konfiguracja znajduje się w `.env.example`):
+
+   ```env
+   DATABASE_PATH=./data/kanban.db
    ```
 
 3. Uruchom serwer deweloperski:
@@ -41,7 +80,7 @@ W ramach Części 1 projekt udostępnia:
    npm run dev
    ```
 
-4. Otwórz aplikację w przeglądarce pod adresem [http://localhost:3000](http://localhost:3000) lub wywołaj API pod `http://localhost:3000/api/tasks`.
+4. Otwórz aplikację w przeglądarce pod adresem [http://localhost:3000](http://localhost:3000) (działa również lokalnie pod `http://127.0.0.1:3000`).
 
 ## Dostępne skrypty
 
@@ -50,210 +89,65 @@ W ramach Części 1 projekt udostępnia:
 - `npm run start` — uruchamia zbudowaną aplikację produkcyjną
 - `npm run lint` — sprawdza kod za pomocą ESLint
 
-## Struktura projektu
+## Dokumentacja API
 
-```text
-src/
-├── app/
-│   ├── api/tasks/
-│   │   ├── route.js              # GET (lista + filtry), POST (tworzenie zadania)
-│   │   └── [id]/route.js         # GET, PUT, PATCH (zmiana statusu), DELETE
-│   ├── favicon.ico
-│   ├── globals.css               # Podstawowe style aplikacji
-│   ├── layout.js                 # Układ główny z Bootstrap CSS
-│   └── page.js                   # Prosta strona startowa (podgląd API i zadań z bazy)
-└── lib/
-    ├── db.js                     # Połączenie SQLite i automatyczna inicjalizacja tabeli
-    ├── http.js                   # Bezpieczne parsowanie odpowiedzi JSON (obsługa 204)
-    └── validation.js             # Walidacja danych zadania, statusu oraz ID
-```
+Wszystkie endpointy działają w formacie JSON pod ścieżką `/api/tasks`.
 
-## Model danych i walidacja
+### Model zadania (`tasks`)
 
-Tabela `tasks` w bazie SQLite zawiera pola:
-- `id` — klucz główny (`INTEGER PRIMARY KEY AUTOINCREMENT`)
-- `title` — tytuł zadania (`TEXT`, wymagany, 3–100 znaków)
-- `description` — opis zadania (`TEXT`, opcjonalny, domyślnie `""`, maks. 500 znaków)
-- `status` — status (`todo` | `in_progress` | `done`, domyślnie `todo`)
-- `priority` — priorytet (`low` | `medium` | `high`, domyślnie `medium`)
-- `assignee` — osoba przypisana (`TEXT`, wymagana, 2–60 znaków)
-- `due_date` — termin realizacji (`TEXT`, wymagany, format `YYYY-MM-DD`, poprawna data kalendarzowa)
-- `created_at` — data utworzenia w formacie ISO 8601 (nadawana automatycznie)
+| Pole | Typ | Wymagane | Zasady walidacji |
+| --- | --- | --- | --- |
+| `id` | `number` | generowane automatycznie | Klucz główny `INTEGER PRIMARY KEY AUTOINCREMENT` |
+| `title` | `string` | tak | Po usunięciu spacji brzegowych od 3 do 100 znaków |
+| `description` | `string` | nie | Maksymalnie 500 znaków (domyślnie pusty ciąg `""`) |
+| `status` | `string` | nie (domyślnie `todo`) | Jedna z wartości: `todo`, `in_progress`, `done` |
+| `priority` | `string` | nie (domyślnie `medium`) | Jedna z wartości: `low`, `medium`, `high` |
+| `assignee` | `string` | tak | Po usunięciu spacji brzegowych od 2 do 60 znaków |
+| `due_date` | `string` | tak | Format `YYYY-MM-DD` oraz poprawna data kalendarzowa |
+| `created_at` | `string` | generowane automatycznie | Data utworzenia w formacie ISO 8601 UTC |
 
-## Dokumentacja API REST
+### Endpointy
 
-### 1. Lista zadań — `GET /api/tasks`
+- **`GET /api/tasks`**
+  Pobiera listę zadań posortowaną malejąco po `id`. Obsługuje opcjonalne parametry zapytania:
+  - `status` (`todo` | `in_progress` | `done`)
+  - `priority` (`low` | `medium` | `high`)
+  - `q` (wyszukiwanie fragmentu tekstu w polach `title`, `description` oraz `assignee`)
+  Zwraca `200 OK` oraz tablicę zadań.
 
-Zwraca listę zadań posortowaną malejąco po `id`. Obsługuje opcjonalne parametry zapytania:
-- `status` — filtrowanie po statusie (`todo`, `in_progress`, `done`)
-- `priority` — filtrowanie po priorytecie (`low`, `medium`, `high`)
-- `q` — wyszukiwanie frazy w polach `title`, `description` i `assignee`
+- **`POST /api/tasks`**
+  Tworzy nowe zadanie po walidacji danych wejściowych.
+  - `201 Created` — zwraca utworzone zadanie.
+  - `400 Bad Request` — przy niepoprawnym JSON lub błędach walidacji (`{ error, errors }`).
 
-**Przykładowe żądanie:**
+- **`GET /api/tasks/[id]`**
+  Pobiera szczegóły pojedynczego zadania.
+  - `200 OK` — obiekt zadania.
+  - `400 Bad Request` — nieprawidłowe ID zadania.
+  - `404 Not Found` — zadanie o podanym ID nie istnieje.
 
-```bash
-curl "http://localhost:3000/api/tasks?status=todo&priority=high"
-```
+- **`PUT /api/tasks/[id]`**
+  Pełna aktualizacja istniejącego zadania wraz z walidacją wszystkich pól.
+  - `200 OK` — zaktualizowany obiekt zadania.
+  - `400 Bad Request` / `404 Not Found` — niepoprawne ID, błędy walidacji lub brak zadania.
 
-**Przykładowa odpowiedź (`200 OK`):**
+- **`PATCH /api/tasks/[id]`**
+  Szybka zmiana samego pola `status` (np. podczas przenoszenia karty między kolumnami). Przyjmuje `{ "status": "todo" | "in_progress" | "done" }`.
+  - `200 OK` — zaktualizowany obiekt zadania.
+  - `400 Bad Request` / `404 Not Found` — niepoprawne ID, nieprawidłowy status lub brak zadania.
 
-```json
-[
-  {
-    "id": 1,
-    "title": "Skonfigurować API REST",
-    "description": "Endpointy CRUD dla zadań w Next.js",
-    "status": "todo",
-    "priority": "high",
-    "assignee": "Jan Kowalski",
-    "due_date": "2026-12-30",
-    "created_at": "2026-12-12T18:00:00.000Z"
-  }
-]
-```
+- **`DELETE /api/tasks/[id]`**
+  Usuwa zadanie z bazy danych.
+  - `204 No Content` — zadanie usunięte (puste ciało odpowiedzi).
+  - `400 Bad Request` / `404 Not Found` — niepoprawne ID lub brak zadania.
 
----
+## Zrzuty ekranu
 
-### 2. Tworzenie zadania — `POST /api/tasks`
+### Tablica główna (widok na komputerze)
+![Widok tablicy Kanban na komputerze](docs/screenshots/desktop-board.png)
 
-Tworzy nowe zadanie po walidacji danych po stronie serwera.
+### Formularz dodawania zadania
+![Formularz dodawania nowego zadania](docs/screenshots/task-form.png)
 
-**Przykładowe żądanie:**
-
-```bash
-curl -X POST http://localhost:3000/api/tasks \
-  -H "Content-Type: application/json" \
-  -d '{
-    "title": "Skonfigurować API REST",
-    "description": "Endpointy CRUD dla zadań w Next.js",
-    "status": "todo",
-    "priority": "high",
-    "assignee": "Jan Kowalski",
-    "due_date": "2026-12-30"
-  }'
-```
-
-**Przykładowa odpowiedź (`201 Created`):**
-
-```json
-{
-  "id": 1,
-  "title": "Skonfigurować API REST",
-  "description": "Endpointy CRUD dla zadań w Next.js",
-  "status": "todo",
-  "priority": "high",
-  "assignee": "Jan Kowalski",
-  "due_date": "2026-12-30",
-  "created_at": "2026-12-12T18:00:00.000Z"
-}
-```
-
-**Błąd walidacji (`400 Bad Request`):**
-
-```json
-{
-  "error": "Nieprawidłowe dane zadania.",
-  "errors": {
-    "title": "Pole „Tytuł” musi zawierać co najmniej 3 znaki."
-  }
-}
-```
-
----
-
-### 3. Szczegóły zadania — `GET /api/tasks/[id]`
-
-Zwraca pojedyncze zadanie o wskazanym `id`.
-
-**Przykładowe żądanie:**
-
-```bash
-curl http://localhost:3000/api/tasks/1
-```
-
-**Odpowiedzi:**
-- `200 OK` — obiekt zadania,
-- `400 Bad Request` — `{ "error": "Nieprawidłowe ID zadania." }`,
-- `404 Not Found` — `{ "error": "Zadanie nie zostało znalezione." }`.
-
----
-
-### 4. Pełna aktualizacja zadania — `PUT /api/tasks/[id]`
-
-Aktualizuje wszystkie edytowalne pola istniejącego zadania po pełnej walidacji.
-
-**Przykładowe żądanie:**
-
-```bash
-curl -X PUT http://localhost:3000/api/tasks/1 \
-  -H "Content-Type: application/json" \
-  -d '{
-    "title": "Skonfigurować i przetestować API REST",
-    "description": "Zaktualizowany opis zadania",
-    "status": "in_progress",
-    "priority": "medium",
-    "assignee": "Anna Nowak",
-    "due_date": "2026-12-31"
-  }'
-```
-
-**Przykładowa odpowiedź (`200 OK`):**
-
-```json
-{
-  "id": 1,
-  "title": "Skonfigurować i przetestować API REST",
-  "description": "Zaktualizowany opis zadania",
-  "status": "in_progress",
-  "priority": "medium",
-  "assignee": "Anna Nowak",
-  "due_date": "2026-12-31",
-  "created_at": "2026-12-12T18:00:00.000Z"
-}
-```
-
----
-
-### 5. Zmiana statusu zadania — `PATCH /api/tasks/[id]`
-
-Aktualizuje wyłącznie pole `status` (`todo`, `in_progress` lub `done`).
-
-**Przykładowe żądanie:**
-
-```bash
-curl -X PATCH http://localhost:3000/api/tasks/1 \
-  -H "Content-Type: application/json" \
-  -d '{ "status": "done" }'
-```
-
-**Przykładowa odpowiedź (`200 OK`):**
-
-```json
-{
-  "id": 1,
-  "title": "Skonfigurować i przetestować API REST",
-  "description": "Zaktualizowany opis zadania",
-  "status": "done",
-  "priority": "medium",
-  "assignee": "Anna Nowak",
-  "due_date": "2026-12-31",
-  "created_at": "2026-12-12T18:00:00.000Z"
-}
-```
-
----
-
-### 6. Usuwanie zadania — `DELETE /api/tasks/[id]`
-
-Usuwa zadanie z bazy danych.
-
-**Przykładowe żądanie:**
-
-```bash
-curl -X DELETE http://localhost:3000/api/tasks/1
-```
-
-**Odpowiedzi:**
-- `204 No Content` — zadanie zostało usunięte (puste ciało odpowiedzi),
-- `400 Bad Request` — nieprawidłowe `id`,
-- `404 Not Found` — zadanie o podanym `id` nie istnieje.
+### Tablica główna (widok na telefonie)
+![Widok tablicy Kanban na telefonie](docs/screenshots/mobile-board.png)

@@ -1,139 +1,361 @@
-import { getDb } from '@/lib/db';
+'use client';
 
-export const dynamic = 'force-dynamic';
+import { Suspense, useEffect, useState } from 'react';
+import Link from 'next/link';
+import { useRouter, useSearchParams } from 'next/navigation';
+import TaskCard from '@/components/TaskCard';
+import { KANBAN_COLUMNS, PRIORITY_OPTIONS, STATUS_LABELS } from '@/lib/taskMeta';
+import { safeParseJson } from '@/lib/http';
 
-const API_ENDPOINTS = [
-  {
-    method: 'GET',
-    path: '/api/tasks',
-    description: 'Lista zadań z opcjonalnym filtrowaniem (status, priority, q)',
-  },
-  {
-    method: 'POST',
-    path: '/api/tasks',
-    description: 'Tworzenie nowego zadania po walidacji danych (201 Created)',
-  },
-  {
-    method: 'GET',
-    path: '/api/tasks/[id]',
-    description: 'Pobranie szczegółów pojedynczego zadania',
-  },
-  {
-    method: 'PUT',
-    path: '/api/tasks/[id]',
-    description: 'Pełna aktualizacja istniejącego zadania',
-  },
-  {
-    method: 'PATCH',
-    path: '/api/tasks/[id]',
-    description: 'Zmiana samego statusu zadania (todo, in_progress, done)',
-  },
-  {
-    method: 'DELETE',
-    path: '/api/tasks/[id]',
-    description: 'Usunięcie zadania (204 No Content)',
-  },
-];
+const QUERY_NOTICE_MESSAGES = {
+  created: 'Zadanie zostało utworzone.',
+  deleted: 'Zadanie zostało usunięte.',
+};
 
-export default function HomePage() {
-  const db = getDb();
-  const tasks = db
-    .prepare('SELECT id, title, status, priority, assignee, due_date FROM tasks ORDER BY id DESC')
-    .all();
+function KanbanBoardContent() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+
+  const [tasks, setTasks] = useState([]);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [priorityFilter, setPriorityFilter] = useState('');
+
+  const [isInitialLoading, setIsInitialLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState('');
+  const [actionError, setActionError] = useState('');
+  const [actionSuccess, setActionSuccess] = useState('');
+  const [dismissedQueryNotice, setDismissedQueryNotice] = useState(false);
+  const [movingTaskIds, setMovingTaskIds] = useState({});
+  const [reloadTick, setReloadTick] = useState(0);
+
+  const noticeParam = searchParams.get('notice');
+  const queryNoticeMessage =
+    !dismissedQueryNotice && noticeParam ? QUERY_NOTICE_MESSAGES[noticeParam] || '' : '';
+  const visibleSuccessMessage = actionSuccess || queryNoticeMessage;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+
+    async function loadTasks() {
+      try {
+        const params = new URLSearchParams();
+        const trimmedQuery = searchQuery.trim();
+        if (trimmedQuery) {
+          params.set('q', trimmedQuery);
+        }
+        if (priorityFilter) {
+          params.set('priority', priorityFilter);
+        }
+
+        const queryString = params.toString();
+        const url = queryString ? `/api/tasks?${queryString}` : '/api/tasks';
+
+        const response = await fetch(url, {
+          cache: 'no-store',
+          signal: controller.signal,
+        });
+
+        const payload = await safeParseJson(response);
+        if (!active) {
+          return;
+        }
+
+        if (!response.ok || !Array.isArray(payload)) {
+          setLoadError(payload?.error || 'Nie udało się pobrać listy zadań.');
+          return;
+        }
+
+        setLoadError('');
+        setTasks(payload);
+      } catch {
+        if (active && !controller.signal.aborted) {
+          setLoadError('Wystąpił błąd połączenia z serwerem podczas ładowania tablicy.');
+        }
+      } finally {
+        if (active) {
+          setIsInitialLoading(false);
+          setIsRefreshing(false);
+        }
+      }
+    }
+
+    loadTasks();
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [searchQuery, priorityFilter, reloadTick]);
+
+  const handleMoveTask = async (taskId, newStatus) => {
+    setMovingTaskIds((prev) => ({ ...prev, [taskId]: true }));
+    setActionError('');
+    setActionSuccess('');
+
+    try {
+      const response = await fetch(`/api/tasks/${taskId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: newStatus }),
+        cache: 'no-store',
+      });
+
+      const payload = await safeParseJson(response);
+
+      if (!response.ok || !payload) {
+        setActionError(payload?.error || 'Nie udało się zmienić statusu zadania.');
+        return;
+      }
+
+      setTasks((prev) => prev.map((item) => (item.id === payload.id ? payload : item)));
+      setActionSuccess(
+        `Przeniesiono zadanie „${payload.title}” do kolumny „${STATUS_LABELS[payload.status] || payload.status}”.`
+      );
+    } catch {
+      setActionError('Wystąpił błąd połączenia podczas zmiany statusu zadania.');
+    } finally {
+      setMovingTaskIds((prev) => {
+        const next = { ...prev };
+        delete next[taskId];
+        return next;
+      });
+    }
+  };
+
+  const handleCloseSuccess = () => {
+    setActionSuccess('');
+    if (noticeParam) {
+      setDismissedQueryNotice(true);
+      router.replace('/', { scroll: false });
+    }
+  };
+
+  const hasActiveFilters = searchQuery.trim() !== '' || priorityFilter !== '';
 
   return (
-    <div className="d-flex flex-column gap-4">
-      <header className="border-bottom pb-3">
-        <h1 className="h2 mb-1">Tablica zadań — Część 1: Aplikacja i API REST</h1>
-        <p className="text-muted mb-0">
-          Podstawowa aplikacja Next.js (App Router) z lokalną bazą danych SQLite
-          (<code>better-sqlite3</code>) oraz punktami końcowymi REST API do obsługi zadań.
-        </p>
-      </header>
+    <div>
+      <div className="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+        <div>
+          <h1 className="h2 mb-1">Tablica zadań</h1>
+          <p className="text-muted mb-0">
+            Zarządzaj zadaniami zespołu w trzech etapach realizacji.
+          </p>
+        </div>
 
-      <section className="card shadow-sm">
-        <div className="card-header bg-white d-flex justify-content-between align-items-center">
-          <h2 className="h5 mb-0">Dostępne endpointy API REST</h2>
-          <a
-            href="/api/tasks"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="btn btn-sm btn-outline-primary"
-          >
-            Otwórz GET /api/tasks
-          </a>
-        </div>
-        <div className="table-responsive">
-          <table className="table table-hover mb-0 align-middle">
-            <thead className="table-light">
-              <tr>
-                <th>Metoda</th>
-                <th>Ścieżka</th>
-                <th>Opis</th>
-              </tr>
-            </thead>
-            <tbody>
-              {API_ENDPOINTS.map((endpoint) => (
-                <tr key={`${endpoint.method}-${endpoint.path}`}>
-                  <td>
-                    <span className="badge text-bg-dark">{endpoint.method}</span>
-                  </td>
-                  <td>
-                    <code>{endpoint.path}</code>
-                  </td>
-                  <td>{endpoint.description}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
+        <Link
+          href="/zadania/nowe"
+          className="btn btn-primary"
+          data-testid="add-task-link"
+        >
+          + Dodaj zadanie
+        </Link>
+      </div>
 
-      <section className="card shadow-sm">
-        <div className="card-header bg-white d-flex justify-content-between align-items-center">
-          <h2 className="h5 mb-0">Zadania w bazie SQLite</h2>
-          <span className="badge text-bg-secondary">{tasks.length}</span>
+      {visibleSuccessMessage ? (
+        <div
+          className="alert alert-success alert-dismissible fade show"
+          role="alert"
+          data-testid="success-alert"
+        >
+          <span>{visibleSuccessMessage}</span>
+          <button
+            type="button"
+            className="btn-close"
+            aria-label="Zamknij powiadomienie"
+            onClick={handleCloseSuccess}
+            data-testid="close-success-alert"
+          />
         </div>
-        <div className="card-body p-0">
-          {tasks.length === 0 ? (
-            <p className="text-muted p-3 mb-0">
-              Brak zadań w bazie danych. Dodaj pierwsze zadanie wysyłając żądanie{' '}
-              <code>POST /api/tasks</code>.
-            </p>
-          ) : (
-            <div className="table-responsive">
-              <table className="table table-striped mb-0 align-middle">
-                <thead className="table-light">
-                  <tr>
-                    <th>ID</th>
-                    <th>Tytuł</th>
-                    <th>Status</th>
-                    <th>Priorytet</th>
-                    <th>Osoba</th>
-                    <th>Termin</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {tasks.map((task) => (
-                    <tr key={task.id}>
-                      <td>{task.id}</td>
-                      <td>{task.title}</td>
-                      <td>
-                        <code>{task.status}</code>
-                      </td>
-                      <td>
-                        <code>{task.priority}</code>
-                      </td>
-                      <td>{task.assignee}</td>
-                      <td>{task.due_date}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+      ) : null}
+
+      {actionError ? (
+        <div
+          className="alert alert-danger alert-dismissible fade show"
+          role="alert"
+          data-testid="board-action-error"
+        >
+          <span>{actionError}</span>
+          <button
+            type="button"
+            className="btn-close"
+            aria-label="Zamknij komunikat błędu"
+            onClick={() => setActionError('')}
+            data-testid="close-action-error-alert"
+          />
+        </div>
+      ) : null}
+
+      <div className="card shadow-sm mb-4">
+        <div className="card-body">
+          <div className="row g-3 align-items-end">
+            <div className="col-12 col-md-6">
+              <label htmlFor="board-search" className="form-label fw-semibold">
+                Wyszukaj zadanie
+              </label>
+              <input
+                id="board-search"
+                type="search"
+                className="form-control"
+                placeholder="Szukaj po tytule, opisie lub osobie..."
+                value={searchQuery}
+                onChange={(event) => {
+                  setSearchQuery(event.target.value);
+                  if (!isInitialLoading) {
+                    setIsRefreshing(true);
+                  }
+                }}
+                data-testid="search-input"
+              />
             </div>
-          )}
+
+            <div className="col-12 col-md-4">
+              <label htmlFor="board-priority-filter" className="form-label fw-semibold">
+                Filtruj priorytet
+              </label>
+              <select
+                id="board-priority-filter"
+                className="form-select"
+                value={priorityFilter}
+                onChange={(event) => {
+                  setPriorityFilter(event.target.value);
+                  if (!isInitialLoading) {
+                    setIsRefreshing(true);
+                  }
+                }}
+                data-testid="priority-filter"
+              >
+                <option value="">Wszystkie priorytety</option>
+                {PRIORITY_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="col-12 col-md-2 d-grid">
+              <button
+                type="button"
+                className="btn btn-outline-secondary"
+                disabled={!hasActiveFilters}
+                onClick={() => {
+                  setSearchQuery('');
+                  setPriorityFilter('');
+                  if (!isInitialLoading) {
+                    setIsRefreshing(true);
+                  }
+                }}
+                data-testid="clear-filters-button"
+              >
+                Wyczyść
+              </button>
+            </div>
+          </div>
+
+          {isRefreshing ? (
+            <div className="small text-muted mt-2" data-testid="board-refreshing">
+              Odświeżanie listy zadań...
+            </div>
+          ) : null}
         </div>
-      </section>
+      </div>
+
+      {isInitialLoading ? (
+        <div
+          className="d-flex align-items-center justify-content-center py-5"
+          data-testid="board-loading"
+        >
+          <div className="spinner-border text-primary me-3" role="status" aria-hidden="true" />
+          <span>Ładowanie zadań...</span>
+        </div>
+      ) : loadError ? (
+        <div
+          className="alert alert-danger d-flex flex-wrap justify-content-between align-items-center gap-2"
+          role="alert"
+          data-testid="board-error"
+        >
+          <span>{loadError}</span>
+          <button
+            type="button"
+            className="btn btn-outline-danger btn-sm"
+            onClick={() => {
+              setIsInitialLoading(true);
+              setLoadError('');
+              setReloadTick((prev) => prev + 1);
+            }}
+            data-testid="retry-load-button"
+          >
+            Spróbuj ponownie
+          </button>
+        </div>
+      ) : (
+        <div className="row g-3" data-testid="kanban-board">
+          {KANBAN_COLUMNS.map((column) => {
+            const columnTasks = tasks.filter((task) => task.status === column.key);
+
+            return (
+              <div
+                key={column.key}
+                className="col-12 col-md-4"
+                data-testid={`kanban-column-${column.key}`}
+              >
+                <section className={`kanban-column kanban-column-${column.key} shadow-sm`}>
+                  <header className="kanban-column-header d-flex justify-content-between align-items-center">
+                    <h2 className="h5 mb-0 fw-semibold">{column.label}</h2>
+                    <span
+                      className="badge text-bg-light border text-dark"
+                      data-testid={`column-count-${column.key}`}
+                    >
+                      {columnTasks.length}
+                    </span>
+                  </header>
+
+                  <div className="kanban-column-body">
+                    {columnTasks.length === 0 ? (
+                      <p
+                        className="text-muted text-center small my-4"
+                        data-testid={`empty-column-${column.key}`}
+                      >
+                        {hasActiveFilters
+                          ? 'Brak zadań spełniających kryteria.'
+                          : 'Brak zadań w tej kolumnie.'}
+                      </p>
+                    ) : (
+                      columnTasks.map((task) => (
+                        <TaskCard
+                          key={task.id}
+                          task={task}
+                          onMove={handleMoveTask}
+                          isMoving={Boolean(movingTaskIds[task.id])}
+                        />
+                      ))
+                    )}
+                  </div>
+                </section>
+              </div>
+            );
+          })}
+        </div>
+      )}
     </div>
+  );
+}
+
+export default function HomePage() {
+  return (
+    <Suspense
+      fallback={
+        <div
+          className="d-flex align-items-center justify-content-center py-5"
+          data-testid="board-loading"
+        >
+          <div className="spinner-border text-primary me-3" role="status" aria-hidden="true" />
+          <span>Ładowanie tablicy...</span>
+        </div>
+      }
+    >
+      <KanbanBoardContent />
+    </Suspense>
   );
 }
